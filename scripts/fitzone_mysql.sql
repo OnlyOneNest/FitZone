@@ -4,10 +4,12 @@ USE fitzone_db;
 
 -- 1. Entidad relacionada: Socio
 CREATE TABLE socio (
-                       rut VARCHAR(12) PRIMARY KEY,
-                       nombre_completo VARCHAR(100) NOT NULL,
-                       telefono CHAR(9) NOT NULL,
-                       edad INT NOT NULL
+                       id_socio INT AUTO_INCREMENT PRIMARY KEY,
+                       rut VARCHAR(12) NOT NULL UNIQUE,
+                       nombre VARCHAR(50) NOT NULL,
+                       apellido VARCHAR(50) NOT NULL,
+                       correo VARCHAR(100),
+                       telefono VARCHAR(15)
 );
 
 -- 2. Catálogo normalizado: Tipos de Membresía
@@ -17,42 +19,58 @@ CREATE TABLE tipo_membresia (
 );
 
 INSERT INTO tipo_membresia (id_tipo, nombre_tipo) VALUES
-                                                      (1, 'Musculación'),
-                                                      (2, 'Clases Grupales'),
-                                                      (3, 'Entrenamiento Personalizado');
+                                                      (1, 'MUSCULACION'),
+                                                      (2, 'GRUPAL'),
+                                                      (3, 'PERSONALIZADA');
 
--- 3. Elemento principal: Membresía
+-- 3. Tabla padre: Membresía
 CREATE TABLE membresia (
-                           codigo VARCHAR(15) PRIMARY KEY,
-                           rut_socio VARCHAR(12) NOT NULL,
+                           id_membresia INT AUTO_INCREMENT PRIMARY KEY,
+                           id_socio INT NOT NULL,
                            id_tipo INT NOT NULL,
                            fecha_inicio DATE NOT NULL,
-                           duracion_meses INT NOT NULL,
-                           estado ENUM('Pendiente de pago', 'Activa', 'Suspendida', 'Finalizada') NOT NULL DEFAULT 'Pendiente de pago',
-
-    -- Subtipo 1: Musculación
-                           acceso_pesas VARCHAR(20) NULL,
-                           evaluacion_inicial BOOLEAN NULL,
-
-    -- Subtipo 2: Clases Grupales
-                           disciplina VARCHAR(30) NULL,
-                           cupos_semanales INT NULL,
-
-    -- Subtipo 3: Entrenamiento Personalizado
-                           sesiones_semana INT NULL,
-                           objetivo VARCHAR(40) NULL,
-
-                           CONSTRAINT fk_membresia_socio FOREIGN KEY (rut_socio) REFERENCES socio(rut),
+                           fecha_termino DATE NOT NULL,
+                           estado VARCHAR(25) NOT NULL DEFAULT 'ACTIVA',
+                           CONSTRAINT fk_membresia_socio FOREIGN KEY (id_socio) REFERENCES socio(id_socio),
                            CONSTRAINT fk_membresia_tipo FOREIGN KEY (id_tipo) REFERENCES tipo_membresia(id_tipo)
 );
 
+-- 4. Subtipo 1: Detalle Musculación
+CREATE TABLE detalle_musculacion (
+                                     id_membresia INT PRIMARY KEY,
+                                     acceso_maquinas BOOLEAN NOT NULL DEFAULT TRUE,
+                                     evaluacion_fisica BOOLEAN NOT NULL DEFAULT FALSE,
+                                     CONSTRAINT fk_det_musculacion FOREIGN KEY (id_membresia) REFERENCES membresia(id_membresia) ON DELETE CASCADE
+);
+
+-- 5. Subtipo 2: Detalle Clases Grupales
+CREATE TABLE detalle_grupal (
+                                id_membresia INT PRIMARY KEY,
+                                disciplina VARCHAR(80) NOT NULL,
+                                clases_semanales INT NOT NULL,
+                                CONSTRAINT fk_det_grupal FOREIGN KEY (id_membresia) REFERENCES membresia(id_membresia) ON DELETE CASCADE
+);
+
+-- 6. Subtipo 3: Detalle Entrenamiento Personalizado
+CREATE TABLE detalle_personalizada (
+                                       id_membresia INT PRIMARY KEY,
+                                       entrenador_asignado VARCHAR(100) NOT NULL,
+                                       sesiones_mensuales INT NOT NULL,
+                                       plan_nutricional BOOLEAN NOT NULL DEFAULT FALSE,
+                                       CONSTRAINT fk_det_personalizada FOREIGN KEY (id_membresia) REFERENCES membresia(id_membresia) ON DELETE CASCADE
+);
+
 -- Datos iniciales de prueba
-INSERT INTO socio (rut, nombre_completo, telefono, edad) VALUES
-                                                             ('19.456.789-2', 'Camila Rojas Muñoz', '987654321', 26),
-                                                             ('20.123.456-K', 'Matías Soto Herrera', '912345678', 31);
+INSERT INTO socio (rut, nombre, apellido, correo, telefono) VALUES
+                                                                ('19.456.789-2', 'Camila', 'Rojas Muñoz', 'camila.rojas@email.cl', '987654321'),
+                                                                ('20.123.456-K', 'Matías', 'Soto Herrera', 'matias.soto@email.cl', '912345678');
 
-INSERT INTO membresia (codigo, rut_socio, id_tipo, fecha_inicio, duracion_meses, estado, acceso_pesas, evaluacion_inicial) VALUES
-    ('MEM-2026-001', '19.456.789-2', 1, '2026-12-01', 3, 'Activa', 'Libre', TRUE);
+INSERT INTO membresia (id_socio, id_tipo, fecha_inicio, fecha_termino, estado) VALUES
+                                                                                   (1, 1, '2026-12-01', '2027-03-01', 'ACTIVA'),
+                                                                                   (2, 2, '2026-12-05', '2027-01-05', 'ACTIVA');
 
-INSERT INTO membresia (codigo, rut_socio, id_tipo, fecha_inicio, duracion_meses, estado, disciplina, cupos_semanales) VALUES
-    ('MEM-2026-002', '20.123.456-K', 2, '2026-12-05', 1, 'Pendiente de pago', 'Spinning', 4);
+INSERT INTO detalle_musculacion (id_membresia, acceso_maquinas, evaluacion_fisica) VALUES
+    (1, TRUE, TRUE);
+
+INSERT INTO detalle_grupal (id_membresia, disciplina, clases_semanales) VALUES
+    (2, 'Spinning', 4);
