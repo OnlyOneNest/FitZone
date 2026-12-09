@@ -7,14 +7,13 @@ import javafx.stage.Stage;
 
 import java.io.IOException;
 
-// Clase principal de arranque de la aplicación JavaFX
-public class Main extends Application {
+public class MainApplication extends Application {
 
     @Override
     public void start(Stage stage) throws IOException {
-        FXMLLoader fxmlLoader = new FXMLLoader(Main.class.getResource("/view/main-view.fxml"));
-        Scene scene = new Scene(fxmlLoader.load(), 1050, 680);
-        stage.setTitle("FitZone - Gestión de Membresías");
+        FXMLLoader fxmlLoader = new FXMLLoader(MainApplication.class.getResource("/view/main-view.fxml"));
+        Scene scene = new Scene(fxmlLoader.load(), 1120, 680);
+        stage.setTitle("FitZone - Sistema de Gestión de Membresías");
         stage.setScene(scene);
         stage.show();
     }

@@ -2,245 +2,298 @@ package cl.duoc.fitzone.controller;
 
 import cl.duoc.fitzone.dao.MembresiaDAO;
 import cl.duoc.fitzone.dao.MembresiaDAOImpl;
-import cl.duoc.fitzone.dao.PersistenciaException;
-import cl.duoc.fitzone.model.*;
+import cl.duoc.fitzone.exception.PersistenciaException;
+import cl.duoc.fitzone.exception.ValidacionException;
+import cl.duoc.fitzone.model.Membresia;
+import cl.duoc.fitzone.model.PlanGrupal;
+import cl.duoc.fitzone.model.PlanMusculacion;
+import cl.duoc.fitzone.model.Socio;
+
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.scene.control.*;
-import javafx.scene.layout.VBox;
 
-import java.time.LocalDate;
+import java.util.ArrayList;
 
 public class MainController {
 
+    // Campos del formulario
+    @FXML private TextField txtCodigo;
     @FXML private TextField txtRut;
     @FXML private TextField txtNombre;
     @FXML private TextField txtApellido;
-    @FXML private TextField txtCorreo;
     @FXML private TextField txtTelefono;
-
     @FXML private ComboBox<String> cmbTipo;
-    @FXML private DatePicker dpInicio;
+    @FXML private ComboBox<String> cmbEstado;
     @FXML private Spinner<Integer> spMeses;
+    @FXML private TextField txtPrecioBase;
 
-    @FXML private VBox boxMusculacion;
-    @FXML private CheckBox chkMaquinas;
+    // Campos específicos de Musculación
+    @FXML private CheckBox chkAcceso247;
     @FXML private CheckBox chkEvaluacion;
 
-    @FXML private VBox boxGrupal;
+    // Campos específicos de Grupal
     @FXML private TextField txtDisciplina;
     @FXML private Spinner<Integer> spClasesSemanales;
 
-    @FXML private VBox boxPersonalizada;
-    @FXML private TextField txtEntrenador;
-    @FXML private Spinner<Integer> spSesionesMensuales;
-    @FXML private CheckBox chkNutricion;
-
-    @FXML private TextField txtBuscarRut;
+    // Filtro y Tabla
+    @FXML private TextField txtBuscar;
     @FXML private TableView<Membresia> tblMembresias;
-    @FXML private TableColumn<Membresia, String> colId;
-    @FXML private TableColumn<Membresia, String> colRut;
+    @FXML private TableColumn<Membresia, String> colCodigo;
     @FXML private TableColumn<Membresia, String> colSocio;
+    @FXML private TableColumn<Membresia, String> colRut;
     @FXML private TableColumn<Membresia, String> colTipo;
     @FXML private TableColumn<Membresia, String> colDetalle;
-    @FXML private TableColumn<Membresia, String> colInicio;
-    @FXML private TableColumn<Membresia, String> colTermino;
-    @FXML private TableColumn<Membresia, String> colTotal;
     @FXML private TableColumn<Membresia, String> colEstado;
+    @FXML private TableColumn<Membresia, String> colTotal;
 
-    private final MembresiaDAO membresiaDAO = new MembresiaDAOImpl();
-    private final ObservableList<Membresia> listaMembresias = FXCollections.observableArrayList();
+    private final MembresiaDAO membresiaDAO = new MembresiaDAOImpl() {
+        @Override
+        public void registrarMembresia(Membresia membresia) {
+
+        }
+    };
+    private final ObservableList<Membresia> listaTabla = FXCollections.observableArrayList();
+    private ArrayList<Membresia> listaCompleta = new ArrayList<>();
 
     @FXML
     public void initialize() {
-        cmbTipo.setItems(FXCollections.observableArrayList("MUSCULACION", "GRUPAL", "PERSONALIZADA"));
+        // Opciones de ComboBox y Spinners
+        cmbTipo.setItems(FXCollections.observableArrayList("MUSCULACION", "GRUPAL"));
         cmbTipo.setValue("MUSCULACION");
-        actualizarPanelesTipo();
 
-        cmbTipo.setOnAction(e -> actualizarPanelesTipo());
+        cmbEstado.setItems(FXCollections.observableArrayList("PENDIENTE", "ACTIVA", "FINALIZADA"));
+        cmbEstado.setValue("PENDIENTE");
 
-        dpInicio.setValue(LocalDate.now());
         spMeses.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(1, 24, 1));
         spClasesSemanales.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(1, 7, 3));
-        spSesionesMensuales.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(1, 30, 4));
 
-        configurarTabla();
+        // Configurar columnas de la tabla
+        colCodigo.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getCodigo()));
+        colSocio.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getSocio().getNombreCompleto()));
+        colRut.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getSocio().getRut()));
+        colTipo.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getTipoNombre()));
+        colDetalle.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getDetalleResumen()));
+        colEstado.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getEstado()));
+        colTotal.setCellValueFactory(c -> new SimpleStringProperty(String.format("$%,.0f", c.getValue().calcularTotal())));
+
+        tblMembresias.setItems(listaTabla);
+
+        // Al seleccionar una fila, carga sus datos arriba para poder editarla
+        tblMembresias.getSelectionModel().selectedItemProperty().addListener((obs, vieja, seleccionada) -> {
+            if (seleccionada != null) {
+                cargarEnFormulario(seleccionada);
+            }
+        });
+
+        onTipoCambiado();
         cargarTabla();
     }
 
-    private void actualizarPanelesTipo() {
-        String tipo = cmbTipo.getValue();
-        boolean esMusc = "MUSCULACION".equals(tipo);
-        boolean esGrup = "GRUPAL".equals(tipo);
-        boolean esPers = "PERSONALIZADA".equals(tipo);
-
-        boxMusculacion.setVisible(esMusc);
-        boxMusculacion.setManaged(esMusc);
-
-        boxGrupal.setVisible(esGrup);
-        boxGrupal.setManaged(esGrup);
-
-        boxPersonalizada.setVisible(esPers);
-        boxPersonalizada.setManaged(esPers);
-    }
-
-    private void configurarTabla() {
-        colId.setCellValueFactory(c -> new SimpleStringProperty(String.valueOf(c.getValue().getIdMembresia())));
-        colRut.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getSocio().getRut()));
-        colSocio.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getSocio().getNombreCompleto()));
-        colTipo.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getTipoNombre()));
-        colDetalle.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getDetalleResumen()));
-        colInicio.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getFechaInicio().toString()));
-        colTermino.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getFechaTermino().toString()));
-        colTotal.setCellValueFactory(c -> new SimpleStringProperty(String.format("$%,.0f", c.getValue().calcularTotal())));
-        colEstado.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getEstado()));
-
-        tblMembresias.setItems(listaMembresias);
+    @FXML
+    private void onTipoCambiado() {
+        boolean esMusculacion = "MUSCULACION".equals(cmbTipo.getValue());
+        chkAcceso247.setDisable(!esMusculacion);
+        chkEvaluacion.setDisable(!esMusculacion);
+        txtDisciplina.setDisable(esMusculacion);
+        spClasesSemanales.setDisable(esMusculacion);
     }
 
     @FXML
     private void onRegistrar() {
         try {
-            if (txtRut.getText().isBlank() || txtNombre.getText().isBlank() || txtApellido.getText().isBlank()) {
-                mostrarAlerta(Alert.AlertType.WARNING, "Campos requeridos", "Debes ingresar RUT, Nombre y Apellido del socio.");
-                return;
+            validarCampos();
+            String codigo = txtCodigo.getText().trim().toUpperCase();
+
+            if (membresiaDAO.existeCodigo(codigo)) {
+                throw new ValidacionException("El código " + codigo + " ya existe en el sistema.");
             }
 
-            Socio socio = new Socio(
-                    txtRut.getText().trim(),
-                    txtNombre.getText().trim(),
-                    txtApellido.getText().trim(),
-                    txtCorreo.getText().trim(),
-                    txtTelefono.getText().trim()
-            );
+            // Toda membresía nueva nace en PENDIENTE
+            Membresia nueva = construirMembresiaDesdeFormulario(0, 0, "PENDIENTE");
+            membresiaDAO.registrar(nueva);
 
-            LocalDate inicio = dpInicio.getValue() != null ? dpInicio.getValue() : LocalDate.now();
-            LocalDate termino = inicio.plusMonths(spMeses.getValue());
-            String tipo = cmbTipo.getValue();
-
-            Membresia membresia = switch (tipo) {
-                case "MUSCULACION" -> new MembresiaMusculacion(
-                        0, socio, inicio, termino, "ACTIVA",
-                        chkMaquinas.isSelected(),
-                        chkEvaluacion.isSelected()
-                );
-                case "GRUPAL" -> {
-                    if (txtDisciplina.getText().isBlank()) {
-                        throw new IllegalArgumentException("Ingresa la disciplina grupal.");
-                    }
-                    yield new MembresiaGrupal(
-                            0, socio, inicio, termino, "ACTIVA",
-                            txtDisciplina.getText().trim(),
-                            spClasesSemanales.getValue()
-                    );
-                }
-                case "PERSONALIZADA" -> {
-                    if (txtEntrenador.getText().isBlank()) {
-                        throw new IllegalArgumentException("Ingresa el entrenador asignado.");
-                    }
-                    yield new MembresiaPersonalizada(
-                            0, socio, inicio, termino, "ACTIVA",
-                            txtEntrenador.getText().trim(),
-                            spSesionesMensuales.getValue(),
-                            chkNutricion.isSelected()
-                    );
-                }
-                default -> throw new IllegalStateException("Tipo no válido: " + tipo);
-            };
-
-            membresiaDAO.registrarMembresia(membresia);
             limpiarFormulario();
             cargarTabla();
-            mostrarAlerta(Alert.AlertType.INFORMATION, "Registro exitoso", "Membresía registrada correctamente.");
+            mostrarAlerta(Alert.AlertType.INFORMATION, "Registrada", "Membresía creada en estado PENDIENTE.");
 
-        } catch (IllegalArgumentException e) {
-            mostrarAlerta(Alert.AlertType.WARNING, "Validación", e.getMessage());
+        } catch (ValidacionException e) {
+            mostrarAlerta(Alert.AlertType.WARNING, "Datos inválidos", e.getMessage());
         } catch (PersistenciaException e) {
             mostrarAlerta(Alert.AlertType.ERROR, "Error de Base de Datos", e.getMessage());
         }
     }
 
     @FXML
-    private void onBuscarPorRut() {
-        String rut = txtBuscarRut.getText().trim();
-        if (rut.isEmpty()) {
-            cargarTabla();
+    private void onActualizar() {
+        Membresia seleccionada = tblMembresias.getSelectionModel().getSelectedItem();
+        if (seleccionada == null) {
+            mostrarAlerta(Alert.AlertType.WARNING, "Atención", "Selecciona una membresía de la tabla para actualizar.");
             return;
         }
         try {
-            Membresia encontrada = membresiaDAO.buscarPorRut(rut);
-            listaMembresias.clear();
-            if (encontrada != null) {
-                listaMembresias.add(encontrada);
-            } else {
-                mostrarAlerta(Alert.AlertType.INFORMATION, "Sin resultados", "No se encontró membresía para el RUT " + rut);
-            }
+            validarCampos();
+            Membresia editada = construirMembresiaDesdeFormulario(
+                    seleccionada.getIdMembresia(),
+                    seleccionada.getSocio().getIdSocio(),
+                    cmbEstado.getValue()
+            );
+            membresiaDAO.actualizar(editada);
+
+            limpiarFormulario();
+            cargarTabla();
+            mostrarAlerta(Alert.AlertType.INFORMATION, "Actualizada", "Cambios guardados correctamente.");
+
+        } catch (ValidacionException e) {
+            mostrarAlerta(Alert.AlertType.WARNING, "Datos inválidos", e.getMessage());
         } catch (PersistenciaException e) {
-            mostrarAlerta(Alert.AlertType.ERROR, "Error al buscar", e.getMessage());
+            mostrarAlerta(Alert.AlertType.ERROR, "Error de Base de Datos", e.getMessage());
         }
     }
 
     @FXML
-    private void onRenovarSeleccionada() {
+    private void onEliminar() {
         Membresia seleccionada = tblMembresias.getSelectionModel().getSelectedItem();
         if (seleccionada == null) {
-            mostrarAlerta(Alert.AlertType.WARNING, "Selección requerida", "Selecciona una membresía en la tabla para renovar.");
+            mostrarAlerta(Alert.AlertType.WARNING, "Atención", "Selecciona una membresía de la tabla para eliminar.");
             return;
         }
         try {
-            int meses = spMeses.getValue();
-            seleccionada.renovar(meses);
-            membresiaDAO.renovarMembresia(seleccionada);
+            membresiaDAO.eliminar(seleccionada.getIdMembresia());
+            limpiarFormulario();
             cargarTabla();
-            mostrarAlerta(Alert.AlertType.INFORMATION, "Renovada", "Membresía renovada por " + meses + " mes(es).");
-        } catch (PersistenciaException e) {
-            mostrarAlerta(Alert.AlertType.ERROR, "Error al renovar", e.getMessage());
-        }
-    }
-
-    @FXML
-    private void onEliminarSeleccionada() {
-        Membresia seleccionada = tblMembresias.getSelectionModel().getSelectedItem();
-        if (seleccionada == null) {
-            mostrarAlerta(Alert.AlertType.WARNING, "Selección requerida", "Selecciona una membresía en la tabla para eliminar.");
-            return;
-        }
-        try {
-            membresiaDAO.eliminarMembresia(seleccionada.getIdMembresia());
-            cargarTabla();
-            mostrarAlerta(Alert.AlertType.INFORMATION, "Eliminada", "Membresía eliminada correctamente.");
+            mostrarAlerta(Alert.AlertType.INFORMATION, "Eliminada", "Membresía eliminada del sistema.");
         } catch (PersistenciaException e) {
             mostrarAlerta(Alert.AlertType.ERROR, "Error al eliminar", e.getMessage());
         }
     }
 
     @FXML
-    private void onRefrescar() {
-        txtBuscarRut.clear();
+    private void onBuscar() {
+        String filtro = txtBuscar.getText().trim().toLowerCase();
+        if (filtro.isEmpty()) {
+            listaTabla.setAll(listaCompleta);
+            return;
+        }
+        ArrayList<Membresia> filtradas = new ArrayList<>();
+        for (Membresia m : listaCompleta) {
+            if (m.getCodigo().toLowerCase().contains(filtro) ||
+                    m.getSocio().getRut().toLowerCase().contains(filtro) ||
+                    m.getEstado().toLowerCase().contains(filtro)) {
+                filtradas.add(m);
+            }
+        }
+        listaTabla.setAll(filtradas);
+    }
+
+    @FXML
+    private void onLimpiar() {
+        limpiarFormulario();
+        txtBuscar.clear();
         cargarTabla();
     }
 
     private void cargarTabla() {
         try {
-            listaMembresias.setAll(membresiaDAO.listarTodas());
+            listaCompleta = membresiaDAO.listarTodas();
+            listaTabla.setAll(listaCompleta);
         } catch (PersistenciaException e) {
             mostrarAlerta(Alert.AlertType.ERROR, "Error de conexión", e.getMessage());
         }
     }
 
+    private void validarCampos() throws ValidacionException {
+        if (txtCodigo.getText().isBlank() || txtRut.getText().isBlank() ||
+                txtNombre.getText().isBlank() || txtApellido.getText().isBlank() ||
+                txtPrecioBase.getText().isBlank()) {
+            throw new ValidacionException("Completa Código, RUT, Nombre, Apellido y Precio Base.");
+        }
+        try {
+            double precio = Double.parseDouble(txtPrecioBase.getText().trim());
+            if (precio <= 0) {
+                throw new ValidacionException("El precio base debe ser mayor a 0.");
+            }
+        } catch (NumberFormatException e) {
+            throw new ValidacionException("El precio base debe ser un número válido.");
+        }
+        if ("GRUPAL".equals(cmbTipo.getValue()) && txtDisciplina.getText().isBlank()) {
+            throw new ValidacionException("Debes indicar la disciplina para un plan grupal.");
+        }
+    }
+
+    private Membresia construirMembresiaDesdeFormulario(int idMembresia, int idSocio, String estado) {
+        Socio socio = new Socio(
+                idSocio,
+                txtRut.getText().trim(),
+                txtNombre.getText().trim(),
+                txtApellido.getText().trim(),
+                txtTelefono.getText().trim()
+        );
+
+        String codigo = txtCodigo.getText().trim().toUpperCase();
+        int meses = spMeses.getValue();
+        double precio = Double.parseDouble(txtPrecioBase.getText().trim());
+
+        if ("MUSCULACION".equals(cmbTipo.getValue())) {
+            return new PlanMusculacion(
+                    idMembresia, codigo, socio, estado, meses, precio,
+                    chkAcceso247.isSelected(),
+                    chkEvaluacion.isSelected()
+            );
+        } else {
+            return new PlanGrupal(
+                    idMembresia, codigo, socio, estado, meses, precio,
+                    txtDisciplina.getText().trim(),
+                    spClasesSemanales.getValue()
+            );
+        }
+    }
+
+    private void cargarEnFormulario(Membresia m) {
+        txtCodigo.setText(m.getCodigo());
+        txtCodigo.setDisable(true); // El código único no se edita
+        txtRut.setText(m.getSocio().getRut());
+        txtNombre.setText(m.getSocio().getNombre());
+        txtApellido.setText(m.getSocio().getApellido());
+        txtTelefono.setText(m.getSocio().getTelefono());
+        cmbTipo.setValue(m.getTipoNombre());
+        cmbTipo.setDisable(true);
+        cmbEstado.setValue(m.getEstado());
+        spMeses.getValueFactory().setValue(m.getMeses());
+        txtPrecioBase.setText(String.valueOf((int) m.getPrecioBase()));
+
+        if (m instanceof PlanMusculacion) {
+            PlanMusculacion pm = (PlanMusculacion) m;
+            chkAcceso247.setSelected(pm.isAcceso247());
+            chkEvaluacion.setSelected(pm.isEvaluacionFisica());
+        } else if (m instanceof PlanGrupal) {
+            PlanGrupal pg = (PlanGrupal) m;
+            txtDisciplina.setText(pg.getDisciplina());
+            spClasesSemanales.getValueFactory().setValue(pg.getClasesSemanales());
+        }
+        onTipoCambiado();
+    }
+
     private void limpiarFormulario() {
+        tblMembresias.getSelectionModel().clearSelection();
+        txtCodigo.clear();
+        txtCodigo.setDisable(false);
         txtRut.clear();
         txtNombre.clear();
         txtApellido.clear();
-        txtCorreo.clear();
         txtTelefono.clear();
-        chkMaquinas.setSelected(true);
+        cmbTipo.setValue("MUSCULACION");
+        cmbTipo.setDisable(false);
+        cmbEstado.setValue("PENDIENTE");
+        spMeses.getValueFactory().setValue(1);
+        txtPrecioBase.clear();
+        chkAcceso247.setSelected(false);
         chkEvaluacion.setSelected(false);
         txtDisciplina.clear();
-        txtEntrenador.clear();
-        chkNutricion.setSelected(false);
+        spClasesSemanales.getValueFactory().setValue(3);
+        onTipoCambiado();
     }
 
     private void mostrarAlerta(Alert.AlertType tipo, String titulo, String mensaje) {

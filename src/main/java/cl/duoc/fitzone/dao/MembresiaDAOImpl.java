@@ -1,69 +1,118 @@
 package cl.duoc.fitzone.dao;
 
 import cl.duoc.fitzone.conexion.ConexionDB;
-import cl.duoc.fitzone.model.*;
+import cl.duoc.fitzone.exception.PersistenciaException;
+import cl.duoc.fitzone.model.Membresia;
+import cl.duoc.fitzone.model.PlanGrupal;
+import cl.duoc.fitzone.model.PlanMusculacion;
+import cl.duoc.fitzone.model.Socio;
 
-import java.sql.*;
-import java.time.LocalDate;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
-import java.util.List;
 
-// Implementación JDBC que ejecuta las consultas SQL contra MySQL
-public class MembresiaDAOImpl implements MembresiaDAO {
+public abstract class MembresiaDAOImpl implements MembresiaDAO {
 
     @Override
-    public void registrarMembresia(Membresia m) throws PersistenciaException {
+    public ArrayList<Membresia> listarTodas() throws PersistenciaException {
+        ArrayList<Membresia> lista = new ArrayList<>();
+        String sql = "SELECT m.id_membresia, m.codigo, m.tipo, m.estado, m.meses, m.precio_base, " +
+                "s.id_socio, s.rut, s.nombre, s.apellido, s.telefono, " +
+                "dm.acceso_24_7, dm.evaluacion_fisica, " +
+                "dg.disciplina, dg.clases_semanales " +
+                "FROM membresia m " +
+                "INNER JOIN socio s ON m.id_socio = s.id_socio " +
+                "LEFT JOIN detalle_musculacion dm ON m.id_membresia = dm.id_membresia " +
+                "LEFT JOIN detalle_grupal dg ON m.id_membresia = dg.id_membresia " +
+                "ORDER BY m.id_membresia ASC";
+
+        try (Connection conn = ConexionDB.obtenerConexion();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+
+            while (rs.next()) {
+                Socio socio = new Socio(
+                        rs.getInt("id_socio"),
+                        rs.getString("rut"),
+                        rs.getString("nombre"),
+                        rs.getString("apellido"),
+                        rs.getString("telefono")
+                );
+
+                int id = rs.getInt("id_membresia");
+                String codigo = rs.getString("codigo");
+                String estado = rs.getString("estado");
+                int meses = rs.getInt("meses");
+                double precio = rs.getDouble("precio_base");
+                String tipo = rs.getString("tipo");
+
+                if ("MUSCULACION".equals(tipo)) {
+                    lista.add(new PlanMusculacion(
+                            id, codigo, socio, estado, meses, precio,
+                            rs.getBoolean("acceso_24_7"),
+                            rs.getBoolean("evaluacion_fisica")
+                    ));
+                } else {
+                    lista.add(new PlanGrupal(
+                            id, codigo, socio, estado, meses, precio,
+                            rs.getString("disciplina"),
+                            rs.getInt("clases_semanales")
+                    ));
+                }
+            }
+        } catch (SQLException e) {
+            throw new PersistenciaException("Error al listar membresías: " + e.getMessage(), e);
+        }
+        return lista;
+    }
+
+    @Override
+    public void registrar(Membresia m) throws PersistenciaException {
         Connection conn = null;
         try {
-            conn = ConexionDB.getConexion();
+            conn = ConexionDB.obtenerConexion();
             conn.setAutoCommit(false);
 
-            int idSocio = obtenerOCrearSocio(conn, m.getSocio());
-            m.getSocio().setIdSocio(idSocio);
+            int idSocio = obtenerOInsertarSocio(conn, m.getSocio());
 
-            String sqlMembresia = "INSERT INTO membresia (id_socio, id_tipo, fecha_inicio, fecha_termino, estado) VALUES (?, ?, ?, ?, ?)";
-            int idMembresiaGenerado;
-            try (PreparedStatement ps = conn.prepareStatement(sqlMembresia, Statement.RETURN_GENERATED_KEYS)) {
-                ps.setInt(1, idSocio);
-                ps.setInt(2, m.getIdTipo());
-                ps.setDate(3, Date.valueOf(m.getFechaInicio()));
-                ps.setDate(4, Date.valueOf(m.getFechaTermino()));
-                ps.setString(5, m.getEstado());
+            String sqlMem = "INSERT INTO membresia (codigo, id_socio, tipo, estado, meses, precio_base) VALUES (?, ?, ?, ?, ?, ?)";
+            int idMembresia = 0;
+
+            try (PreparedStatement ps = conn.prepareStatement(sqlMem, Statement.RETURN_GENERATED_KEYS)) {
+                ps.setString(1, m.getCodigo());
+                ps.setInt(2, idSocio);
+                ps.setString(3, m.getTipoNombre());
+                ps.setString(4, m.getEstado());
+                ps.setInt(5, m.getMeses());
+                ps.setDouble(6, m.getPrecioBase());
                 ps.executeUpdate();
 
-                try (ResultSet rs = ps.getGeneratedKeys()) {
-                    if (rs.next()) {
-                        idMembresiaGenerado = rs.getInt(1);
-                        m.setIdMembresia(idMembresiaGenerado);
-                    } else {
-                        throw new SQLException("No se pudo obtener el ID de la membresía.");
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    if (keys.next()) {
+                        idMembresia = keys.getInt(1);
                     }
                 }
             }
 
-            if (m instanceof MembresiaMusculacion musc) {
-                String sqlDet = "INSERT INTO detalle_musculacion (id_membresia, acceso_maquinas, evaluacion_fisica) VALUES (?, ?, ?)";
+            if (m instanceof PlanMusculacion) {
+                PlanMusculacion pm = (PlanMusculacion) m;
+                String sqlDet = "INSERT INTO detalle_musculacion (id_membresia, acceso_24_7, evaluacion_fisica) VALUES (?, ?, ?)";
                 try (PreparedStatement ps = conn.prepareStatement(sqlDet)) {
-                    ps.setInt(1, idMembresiaGenerado);
-                    ps.setBoolean(2, musc.isAccesoMaquinas());
-                    ps.setBoolean(3, musc.isEvaluacionFisica());
+                    ps.setInt(1, idMembresia);
+                    ps.setBoolean(2, pm.isAcceso247());
+                    ps.setBoolean(3, pm.isEvaluacionFisica());
                     ps.executeUpdate();
                 }
-            } else if (m instanceof MembresiaGrupal grup) {
+            } else if (m instanceof PlanGrupal) {
+                PlanGrupal pg = (PlanGrupal) m;
                 String sqlDet = "INSERT INTO detalle_grupal (id_membresia, disciplina, clases_semanales) VALUES (?, ?, ?)";
                 try (PreparedStatement ps = conn.prepareStatement(sqlDet)) {
-                    ps.setInt(1, idMembresiaGenerado);
-                    ps.setString(2, grup.getDisciplina());
-                    ps.setInt(3, grup.getClasesSemanales());
-                    ps.executeUpdate();
-                }
-            } else if (m instanceof MembresiaPersonalizada pers) {
-                String sqlDet = "INSERT INTO detalle_personalizada (id_membresia, entrenador_asignado, sesiones_mensuales, plan_nutricional) VALUES (?, ?, ?, ?)";
-                try (PreparedStatement ps = conn.prepareStatement(sqlDet)) {
-                    ps.setInt(1, idMembresiaGenerado);
-                    ps.setString(2, pers.getEntrenadorAsignado());
-                    ps.setInt(3, pers.getSesionesMensuales());
-                    ps.setBoolean(4, pers.isPlanNutricional());
+                    ps.setInt(1, idMembresia);
+                    ps.setString(2, pg.getDisciplina());
+                    ps.setInt(3, pg.getClasesSemanales());
                     ps.executeUpdate();
                 }
             }
@@ -76,12 +125,98 @@ public class MembresiaDAOImpl implements MembresiaDAO {
             throw new PersistenciaException("Error al registrar membresía: " + e.getMessage(), e);
         } finally {
             if (conn != null) {
-                try { conn.setAutoCommit(true); } catch (SQLException ignored) {}
+                try { conn.setAutoCommit(true); conn.close(); } catch (SQLException ignored) {}
             }
         }
     }
 
-    private int obtenerOCrearSocio(Connection conn, Socio s) throws SQLException {
+    @Override
+    public void actualizar(Membresia m) throws PersistenciaException {
+        Connection conn = null;
+        try {
+            conn = ConexionDB.obtenerConexion();
+            conn.setAutoCommit(false);
+
+            String sqlSocio = "UPDATE socio SET nombre = ?, apellido = ?, telefono = ? WHERE id_socio = ?";
+            try (PreparedStatement ps = conn.prepareStatement(sqlSocio)) {
+                ps.setString(1, m.getSocio().getNombre());
+                ps.setString(2, m.getSocio().getApellido());
+                ps.setString(3, m.getSocio().getTelefono());
+                ps.setInt(4, m.getSocio().getIdSocio());
+                ps.executeUpdate();
+            }
+
+            String sqlMem = "UPDATE membresia SET estado = ?, meses = ?, precio_base = ? WHERE id_membresia = ?";
+            try (PreparedStatement ps = conn.prepareStatement(sqlMem)) {
+                ps.setString(1, m.getEstado());
+                ps.setInt(2, m.getMeses());
+                ps.setDouble(3, m.getPrecioBase());
+                ps.setInt(4, m.getIdMembresia());
+                ps.executeUpdate();
+            }
+
+            if (m instanceof PlanMusculacion) {
+                PlanMusculacion pm = (PlanMusculacion) m;
+                String sqlDet = "UPDATE detalle_musculacion SET acceso_24_7 = ?, evaluacion_fisica = ? WHERE id_membresia = ?";
+                try (PreparedStatement ps = conn.prepareStatement(sqlDet)) {
+                    ps.setBoolean(1, pm.isAcceso247());
+                    ps.setBoolean(2, pm.isEvaluacionFisica());
+                    ps.setInt(3, m.getIdMembresia());
+                    ps.executeUpdate();
+                }
+            } else if (m instanceof PlanGrupal) {
+                PlanGrupal pg = (PlanGrupal) m;
+                String sqlDet = "UPDATE detalle_grupal SET disciplina = ?, clases_semanales = ? WHERE id_membresia = ?";
+                try (PreparedStatement ps = conn.prepareStatement(sqlDet)) {
+                    ps.setString(1, pg.getDisciplina());
+                    ps.setInt(2, pg.getClasesSemanales());
+                    ps.setInt(3, m.getIdMembresia());
+                    ps.executeUpdate();
+                }
+            }
+
+            conn.commit();
+        } catch (SQLException e) {
+            if (conn != null) {
+                try { conn.rollback(); } catch (SQLException ignored) {}
+            }
+            throw new PersistenciaException("Error al actualizar membresía: " + e.getMessage(), e);
+        } finally {
+            if (conn != null) {
+                try { conn.setAutoCommit(true); conn.close(); } catch (SQLException ignored) {}
+            }
+        }
+    }
+
+    @Override
+    public void eliminar(int idMembresia) throws PersistenciaException {
+        String sql = "DELETE FROM membresia WHERE id_membresia = ?";
+        try (Connection conn = ConexionDB.obtenerConexion();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, idMembresia);
+            if (ps.executeUpdate() == 0) {
+                throw new PersistenciaException("No se encontró la membresía.", null);
+            }
+        } catch (SQLException e) {
+            throw new PersistenciaException("Error al eliminar membresía: " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public boolean existeCodigo(String codigo) throws PersistenciaException {
+        String sql = "SELECT 1 FROM membresia WHERE codigo = ?";
+        try (Connection conn = ConexionDB.obtenerConexion();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, codigo);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            throw new PersistenciaException("Error al verificar código: " + e.getMessage(), e);
+        }
+    }
+
+    private int obtenerOInsertarSocio(Connection conn, Socio s) throws SQLException {
         String sqlBuscar = "SELECT id_socio FROM socio WHERE rut = ?";
         try (PreparedStatement ps = conn.prepareStatement(sqlBuscar)) {
             ps.setString(1, s.getRut());
@@ -92,146 +227,19 @@ public class MembresiaDAOImpl implements MembresiaDAO {
             }
         }
 
-        String sqlInsertar = "INSERT INTO socio (rut, nombre, apellido, correo, telefono) VALUES (?, ?, ?, ?, ?)";
-        try (PreparedStatement ps = conn.prepareStatement(sqlInsertar, Statement.RETURN_GENERATED_KEYS)) {
+        String sqlInsert = "INSERT INTO socio (rut, nombre, apellido, telefono) VALUES (?, ?, ?, ?)";
+        try (PreparedStatement ps = conn.prepareStatement(sqlInsert, Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, s.getRut());
             ps.setString(2, s.getNombre());
             ps.setString(3, s.getApellido());
-            ps.setString(4, s.getCorreo());
-            ps.setString(5, s.getTelefono());
+            ps.setString(4, s.getTelefono());
             ps.executeUpdate();
-
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) {
-                    return rs.getInt(1);
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                if (keys.next()) {
+                    return keys.getInt(1);
                 }
             }
         }
-        throw new SQLException("No se pudo registrar ni encontrar al socio.");
-    }
-
-    @Override
-    public List<Membresia> listarTodas() throws PersistenciaException {
-        List<Membresia> lista = new ArrayList<>();
-        String sql = """
-                SELECT m.id_membresia, m.id_tipo, m.fecha_inicio, m.fecha_termino, m.estado,
-                       s.id_socio, s.rut, s.nombre, s.apellido, s.correo, s.telefono,
-                       dm.acceso_maquinas, dm.evaluacion_fisica,
-                       dg.disciplina, dg.clases_semanales,
-                       dp.entrenador_asignado, dp.sesiones_mensuales, dp.plan_nutricional
-                FROM membresia m
-                INNER JOIN socio s ON m.id_socio = s.id_socio
-                LEFT JOIN detalle_musculacion dm ON m.id_membresia = dm.id_membresia
-                LEFT JOIN detalle_grupal dg ON m.id_membresia = dg.id_membresia
-                LEFT JOIN detalle_personalizada dp ON m.id_membresia = dp.id_membresia
-                ORDER BY m.id_membresia DESC
-                """;
-
-        try (Connection conn = ConexionDB.getConexion();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-
-            while (rs.next()) {
-                lista.add(mapearMembresia(rs));
-            }
-        } catch (SQLException e) {
-            throw new PersistenciaException("Error al listar membresías: " + e.getMessage(), e);
-        }
-        return lista;
-    }
-
-    @Override
-    public Membresia buscarPorRut(String rut) throws PersistenciaException {
-        String sql = """
-                SELECT m.id_membresia, m.id_tipo, m.fecha_inicio, m.fecha_termino, m.estado,
-                       s.id_socio, s.rut, s.nombre, s.apellido, s.correo, s.telefono,
-                       dm.acceso_maquinas, dm.evaluacion_fisica,
-                       dg.disciplina, dg.clases_semanales,
-                       dp.entrenador_asignado, dp.sesiones_mensuales, dp.plan_nutricional
-                FROM membresia m
-                INNER JOIN socio s ON m.id_socio = s.id_socio
-                LEFT JOIN detalle_musculacion dm ON m.id_membresia = dm.id_membresia
-                LEFT JOIN detalle_grupal dg ON m.id_membresia = dg.id_membresia
-                LEFT JOIN detalle_personalizada dp ON m.id_membresia = dp.id_membresia
-                WHERE s.rut = ?
-                ORDER BY m.id_membresia DESC
-                LIMIT 1
-                """;
-
-        try (Connection conn = ConexionDB.getConexion();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, rut);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return mapearMembresia(rs);
-                }
-            }
-        } catch (SQLException e) {
-            throw new PersistenciaException("Error al buscar membresía por RUT: " + e.getMessage(), e);
-        }
-        return null;
-    }
-
-    @Override
-    public void renovarMembresia(Membresia m) throws PersistenciaException {
-        String sql = "UPDATE membresia SET fecha_termino = ?, estado = ? WHERE id_membresia = ?";
-        try (Connection conn = ConexionDB.getConexion();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setDate(1, Date.valueOf(m.getFechaTermino()));
-            ps.setString(2, m.getEstado());
-            ps.setInt(3, m.getIdMembresia());
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            throw new PersistenciaException("Error al renovar membresía: " + e.getMessage(), e);
-        }
-    }
-
-    @Override
-    public void eliminarMembresia(int idMembresia) throws PersistenciaException {
-        String sql = "DELETE FROM membresia WHERE id_membresia = ?";
-        try (Connection conn = ConexionDB.getConexion();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, idMembresia);
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            throw new PersistenciaException("Error al eliminar membresía: " + e.getMessage(), e);
-        }
-    }
-
-    private Membresia mapearMembresia(ResultSet rs) throws SQLException {
-        Socio socio = new Socio(
-                rs.getInt("id_socio"),
-                rs.getString("rut"),
-                rs.getString("nombre"),
-                rs.getString("apellido"),
-                rs.getString("correo"),
-                rs.getString("telefono")
-        );
-
-        int idMembresia = rs.getInt("id_membresia");
-        int idTipo = rs.getInt("id_tipo");
-        LocalDate inicio = rs.getDate("fecha_inicio").toLocalDate();
-        LocalDate termino = rs.getDate("fecha_termino").toLocalDate();
-        String estado = rs.getString("estado");
-
-        return switch (idTipo) {
-            case 1 -> new MembresiaMusculacion(
-                    idMembresia, socio, inicio, termino, estado,
-                    rs.getBoolean("acceso_maquinas"),
-                    rs.getBoolean("evaluacion_fisica")
-            );
-            case 2 -> new MembresiaGrupal(
-                    idMembresia, socio, inicio, termino, estado,
-                    rs.getString("disciplina"),
-                    rs.getInt("clases_semanales")
-            );
-            case 3 -> new MembresiaPersonalizada(
-                    idMembresia, socio, inicio, termino, estado,
-                    rs.getString("entrenador_asignado"),
-                    rs.getInt("sesiones_mensuales"),
-                    rs.getBoolean("plan_nutricional")
-            );
-            default -> throw new SQLException("Tipo de membresía desconocido: " + idTipo);
-        };
+        throw new SQLException("No se pudo registrar ni recuperar el socio.");
     }
 }
