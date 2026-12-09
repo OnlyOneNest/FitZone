@@ -1,14 +1,91 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<?import java.lang.*?>
-<?import java.util.*?>
-<?import javafx.scene.*?>
+<?import javafx.geometry.Insets?>
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
 
-<AnchorPane xmlns="http://javafx.com/javafx"
-            xmlns:fx="http://javafx.com/fxml"
-            fx:controller="CONTROLLER_NAME"
-            prefHeight="400.0" prefWidth="600.0">
+<BorderPane xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="cl.duoc.fitzone.controller.MainController"
+            prefWidth="1050.0" prefHeight="620.0">
 
-</AnchorPane>
+    <top>
+        <HBox spacing="15.0" alignment="CENTER_LEFT" style="-fx-background-color: #1e293b; -fx-padding: 14;">
+            <Label text="FITZONE — Gestión de Membresías"
+                   style="-fx-text-fill: white; -fx-font-size: 18px; -fx-font-weight: bold;"/>
+            <Region HBox.hgrow="ALWAYS"/>
+            <TextField fx:id="txtBuscar" promptText="Buscar por RUT, Código o Estado..." prefWidth="250.0"/>
+            <Button text="Buscar" onAction="#onBuscar"/>
+            <Button text="Limpiar / Ver Todas" onAction="#onLimpiar"/>
+        </HBox>
+    </top>
+
+    <left>
+        <VBox spacing="8.0" prefWidth="320.0" style="-fx-background-color: #f8fafc; -fx-border-color: #cbd5e1;">
+            <padding>
+                <Insets top="12.0" right="14.0" bottom="12.0" left="14.0"/>
+            </padding>
+
+            <Label text="Datos de Membresía y Socio" style="-fx-font-weight: bold; -fx-font-size: 14px;"/>
+
+            <TextField fx:id="txtCodigo" promptText="Código (ej: FZ-003)"/>
+            <TextField fx:id="txtRut" promptText="RUT Socio (ej: 12.345.678-9)"/>
+            <TextField fx:id="txtNombre" promptText="Nombre"/>
+            <TextField fx:id="txtApellido" promptText="Apellido"/>
+            <TextField fx:id="txtTelefono" promptText="Teléfono"/>
+
+            <HBox spacing="8.0" alignment="CENTER_LEFT">
+                <Label text="Plan:" prefWidth="60.0"/>
+                <ComboBox fx:id="cmbTipo" onAction="#onTipoCambiado" prefWidth="210.0"/>
+            </HBox>
+
+            <HBox spacing="8.0" alignment="CENTER_LEFT">
+                <Label text="Estado:" prefWidth="60.0"/>
+                <ComboBox fx:id="cmbEstado" prefWidth="210.0"/>
+            </HBox>
+
+            <HBox spacing="8.0" alignment="CENTER_LEFT">
+                <Label text="Meses:" prefWidth="60.0"/>
+                <Spinner fx:id="spMeses" prefWidth="80.0"/>
+                <TextField fx:id="txtPrecioBase" promptText="Precio base $" prefWidth="122.0"/>
+            </HBox>
+
+            <Separator/>
+            <Label text="Opciones Musculación" style="-fx-font-weight: bold;"/>
+            <CheckBox fx:id="chkAcceso247" text="Acceso 24/7 (+$5.000/mes)"/>
+            <CheckBox fx:id="chkEvaluacion" text="Evaluación Física (+$10.000)"/>
+
+            <Separator/>
+            <Label text="Opciones Grupal" style="-fx-font-weight: bold;"/>
+            <TextField fx:id="txtDisciplina" promptText="Disciplina (Zumba, CrossFit...)"/>
+            <HBox spacing="8.0" alignment="CENTER_LEFT">
+                <Label text="Clases/semana:"/>
+                <Spinner fx:id="spClasesSemanales" prefWidth="80.0"/>
+            </HBox>
+
+            <Separator/>
+            <HBox spacing="8.0">
+                <Button text="Registrar" onAction="#onRegistrar" maxWidth="Infinity" HBox.hgrow="ALWAYS"
+                        style="-fx-background-color: #16a34a; -fx-text-fill: white; -fx-font-weight: bold;"/>
+                <Button text="Actualizar" onAction="#onActualizar" maxWidth="Infinity" HBox.hgrow="ALWAYS"
+                        style="-fx-background-color: #2563eb; -fx-text-fill: white; -fx-font-weight: bold;"/>
+            </HBox>
+            <Button text="Eliminar Seleccionada" onAction="#onEliminar" maxWidth="Infinity"
+                    style="-fx-background-color: #dc2626; -fx-text-fill: white;"/>
+        </VBox>
+    </left>
+
+    <center>
+        <TableView fx:id="tblMembresias">
+            <columns>
+                <TableColumn fx:id="colCodigo" text="Código" prefWidth="85.0"/>
+                <TableColumn fx:id="colSocio" text="Socio" prefWidth="140.0"/>
+                <TableColumn fx:id="colRut" text="RUT" prefWidth="105.0"/>
+                <TableColumn fx:id="colTipo" text="Plan" prefWidth="100.0"/>
+                <TableColumn fx:id="colDetalle" text="Detalle" prefWidth="170.0"/>
+                <TableColumn fx:id="colEstado" text="Estado" prefWidth="95.0"/>
+                <TableColumn fx:id="colTotal" text="Total" prefWidth="95.0"/>
+            </columns>
+        </TableView>
+    </center>
+
+</BorderPane>
