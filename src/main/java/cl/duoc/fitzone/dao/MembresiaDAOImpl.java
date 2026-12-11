@@ -137,12 +137,13 @@ public class MembresiaDAOImpl implements MembresiaDAO {
             conn = ConexionDB.obtenerConexion();
             conn.setAutoCommit(false);
 
-            String sqlSocio = "UPDATE socio SET nombre = ?, apellido = ?, telefono = ? WHERE id_socio = ?";
+            String sqlSocio = "UPDATE socio SET rut = ?, nombre = ?, apellido = ?, telefono = ? WHERE id_socio = ?";
             try (PreparedStatement ps = conn.prepareStatement(sqlSocio)) {
-                ps.setString(1, m.getSocio().getNombre());
-                ps.setString(2, m.getSocio().getApellido());
-                ps.setString(3, m.getSocio().getTelefono());
-                ps.setInt(4, m.getSocio().getIdSocio());
+                ps.setString(1, m.getSocio().getRut());
+                ps.setString(2, m.getSocio().getNombre());
+                ps.setString(3, m.getSocio().getApellido());
+                ps.setString(4, m.getSocio().getTelefono());
+                ps.setInt(5, m.getSocio().getIdSocio());
                 ps.executeUpdate();
             }
 
@@ -190,15 +191,42 @@ public class MembresiaDAOImpl implements MembresiaDAO {
 
     @Override
     public void eliminar(int idMembresia) throws PersistenciaException {
-        String sql = "DELETE FROM membresia WHERE id_membresia = ?";
-        try (Connection conn = ConexionDB.obtenerConexion();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, idMembresia);
-            if (ps.executeUpdate() == 0) {
-                throw new PersistenciaException("No se encontró la membresía.", null);
+        String sqlDelMusc = "DELETE FROM detalle_musculacion WHERE id_membresia = ?";
+        String sqlDelGrup = "DELETE FROM detalle_grupal WHERE id_membresia = ?";
+        String sqlDelMem  = "DELETE FROM membresia WHERE id_membresia = ?";
+
+        Connection conn = null;
+        try {
+            conn = ConexionDB.obtenerConexion();
+            conn.setAutoCommit(false);
+
+            try (PreparedStatement ps1 = conn.prepareStatement(sqlDelMusc)) {
+                ps1.setInt(1, idMembresia);
+                ps1.executeUpdate();
             }
+
+            try (PreparedStatement ps2 = conn.prepareStatement(sqlDelGrup)) {
+                ps2.setInt(1, idMembresia);
+                ps2.executeUpdate();
+            }
+
+            try (PreparedStatement ps3 = conn.prepareStatement(sqlDelMem)) {
+                ps3.setInt(1, idMembresia);
+                if (ps3.executeUpdate() == 0) {
+                    throw new PersistenciaException("No se encontró la membresía con ID " + idMembresia, null);
+                }
+            }
+
+            conn.commit();
         } catch (SQLException e) {
+            if (conn != null) {
+                try { conn.rollback(); } catch (SQLException ignored) {}
+            }
             throw new PersistenciaException("Error al eliminar membresía: " + e.getMessage(), e);
+        } finally {
+            if (conn != null) {
+                try { conn.setAutoCommit(true); conn.close(); } catch (SQLException ignored) {}
+            }
         }
     }
 
