@@ -19,6 +19,8 @@ public class MembresiaDAOImpl implements MembresiaDAO {
     @Override
     public ArrayList<Membresia> listarTodas() throws PersistenciaException {
         ArrayList<Membresia> lista = new ArrayList<>();
+
+        // Consulta relacional que une membresía con socio y sus tablas hijas de detalle
         String sql = "SELECT m.id_membresia, m.codigo, m.tipo, m.estado, m.meses, m.precio_base, " +
                 "s.id_socio, s.rut, s.nombre, s.apellido, s.telefono, " +
                 "dm.acceso_24_7, dm.evaluacion_fisica, " +
@@ -34,6 +36,7 @@ public class MembresiaDAOImpl implements MembresiaDAO {
              ResultSet rs = ps.executeQuery()) {
 
             while (rs.next()) {
+                // 1. Reconstruir objeto Socio desde la fila actual
                 Socio socio = new Socio(
                         rs.getInt("id_socio"),
                         rs.getString("rut"),
@@ -49,6 +52,7 @@ public class MembresiaDAOImpl implements MembresiaDAO {
                 double precio = rs.getDouble("precio_base");
                 String tipo = rs.getString("tipo");
 
+                // 2. Instanciar la subclase correspondiente según el tipo (Polimorfismo)
                 if ("MUSCULACION".equals(tipo)) {
                     lista.add(new PlanMusculacion(
                             id, codigo, socio, estado, meses, precio,
@@ -74,10 +78,13 @@ public class MembresiaDAOImpl implements MembresiaDAO {
         Connection conn = null;
         try {
             conn = ConexionDB.obtenerConexion();
+            // Iniciar transacción manual para asegurar integridad entre las 3 tablas
             conn.setAutoCommit(false);
 
+            // 1. Obtener ID del socio existente o registrarlo si es nuevo
             int idSocio = obtenerOInsertarSocio(conn, m.getSocio());
 
+            // 2. Insertar membresía principal y capturar su ID autogenerado
             String sqlMem = "INSERT INTO membresia (codigo, id_socio, tipo, estado, meses, precio_base) VALUES (?, ?, ?, ?, ?, ?)";
             int idMembresia = 0;
 
@@ -97,6 +104,7 @@ public class MembresiaDAOImpl implements MembresiaDAO {
                 }
             }
 
+            // 3. Insertar detalle específico según el tipo de plan
             if (m instanceof PlanMusculacion) {
                 PlanMusculacion pm = (PlanMusculacion) m;
                 String sqlDet = "INSERT INTO detalle_musculacion (id_membresia, acceso_24_7, evaluacion_fisica) VALUES (?, ?, ?)";
@@ -117,8 +125,10 @@ public class MembresiaDAOImpl implements MembresiaDAO {
                 }
             }
 
+            // Confirmar todos los cambios en la base de datos
             conn.commit();
         } catch (SQLException e) {
+            // Revertir cambios si ocurre cualquier error intermedio
             if (conn != null) {
                 try { conn.rollback(); } catch (SQLException ignored) {}
             }
@@ -137,6 +147,7 @@ public class MembresiaDAOImpl implements MembresiaDAO {
             conn = ConexionDB.obtenerConexion();
             conn.setAutoCommit(false);
 
+            // 1. Actualizar datos personales del socio
             String sqlSocio = "UPDATE socio SET rut = ?, nombre = ?, apellido = ?, telefono = ? WHERE id_socio = ?";
             try (PreparedStatement ps = conn.prepareStatement(sqlSocio)) {
                 ps.setString(1, m.getSocio().getRut());
@@ -147,6 +158,7 @@ public class MembresiaDAOImpl implements MembresiaDAO {
                 ps.executeUpdate();
             }
 
+            // 2. Actualizar condiciones generales de la membresía
             String sqlMem = "UPDATE membresia SET estado = ?, meses = ?, precio_base = ? WHERE id_membresia = ?";
             try (PreparedStatement ps = conn.prepareStatement(sqlMem)) {
                 ps.setString(1, m.getEstado());
@@ -156,6 +168,7 @@ public class MembresiaDAOImpl implements MembresiaDAO {
                 ps.executeUpdate();
             }
 
+            // 3. Actualizar atributos propios del plan seleccionado
             if (m instanceof PlanMusculacion) {
                 PlanMusculacion pm = (PlanMusculacion) m;
                 String sqlDet = "UPDATE detalle_musculacion SET acceso_24_7 = ?, evaluacion_fisica = ? WHERE id_membresia = ?";
@@ -191,29 +204,59 @@ public class MembresiaDAOImpl implements MembresiaDAO {
 
     @Override
     public void eliminar(int idMembresia) throws PersistenciaException {
-        String sqlDelMusc = "DELETE FROM detalle_musculacion WHERE id_membresia = ?";
-        String sqlDelGrup = "DELETE FROM detalle_grupal WHERE id_membresia = ?";
-        String sqlDelMem  = "DELETE FROM membresia WHERE id_membresia = ?";
+        String sqlGetSocio = "SELECT id_socio FROM membresia WHERE id_membresia = ?";
+        String sqlDelMusc  = "DELETE FROM detalle_musculacion WHERE id_membresia = ?";
+        String sqlDelGrup  = "DELETE FROM detalle_grupal WHERE id_membresia = ?";
+        String sqlDelMem   = "DELETE FROM membresia WHERE id_membresia = ?";
+        String sqlCountMem = "SELECT COUNT(*) FROM membresia WHERE id_socio = ?";
+        String sqlDelSocio = "DELETE FROM socio WHERE id_socio = ?";
 
         Connection conn = null;
         try {
             conn = ConexionDB.obtenerConexion();
             conn.setAutoCommit(false);
 
+            // 1. Respaldar el id_socio asociado antes de eliminar la membresía
+            int idSocio = 0;
+            try (PreparedStatement ps = conn.prepareStatement(sqlGetSocio)) {
+                ps.setInt(1, idMembresia);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        idSocio = rs.getInt("id_socio");
+                    }
+                }
+            }
+
+            // 2. Eliminar registros hijos primero (integridad referencial) y luego la membresía
             try (PreparedStatement ps1 = conn.prepareStatement(sqlDelMusc)) {
                 ps1.setInt(1, idMembresia);
                 ps1.executeUpdate();
             }
-
             try (PreparedStatement ps2 = conn.prepareStatement(sqlDelGrup)) {
                 ps2.setInt(1, idMembresia);
                 ps2.executeUpdate();
             }
-
             try (PreparedStatement ps3 = conn.prepareStatement(sqlDelMem)) {
                 ps3.setInt(1, idMembresia);
                 if (ps3.executeUpdate() == 0) {
-                    throw new PersistenciaException("No se encontró la membresía con ID " + idMembresia, null);
+                    throw new PersistenciaException("No se encontró la membresía.", null);
+                }
+            }
+
+            // 3. Eliminar al socio solo si ya no tiene otras membresías asociadas
+            if (idSocio > 0) {
+                int restantes = 0;
+                try (PreparedStatement psCount = conn.prepareStatement(sqlCountMem)) {
+                    psCount.setInt(1, idSocio);
+                    try (ResultSet rs = psCount.executeQuery()) {
+                        if (rs.next()) restantes = rs.getInt(1);
+                    }
+                }
+                if (restantes == 0) {
+                    try (PreparedStatement psDelSocio = conn.prepareStatement(sqlDelSocio)) {
+                        psDelSocio.setInt(1, idSocio);
+                        psDelSocio.executeUpdate();
+                    }
                 }
             }
 
@@ -232,6 +275,7 @@ public class MembresiaDAOImpl implements MembresiaDAO {
 
     @Override
     public boolean existeCodigo(String codigo) throws PersistenciaException {
+        // Verifica duplicados de código antes de registrar
         String sql = "SELECT 1 FROM membresia WHERE codigo = ?";
         try (Connection conn = ConexionDB.obtenerConexion();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -245,6 +289,7 @@ public class MembresiaDAOImpl implements MembresiaDAO {
     }
 
     private int obtenerOInsertarSocio(Connection conn, Socio s) throws SQLException {
+        // 1. Buscar si el socio ya existe por RUT para evitar duplicados
         String sqlBuscar = "SELECT id_socio FROM socio WHERE rut = ?";
         try (PreparedStatement ps = conn.prepareStatement(sqlBuscar)) {
             ps.setString(1, s.getRut());
@@ -255,6 +300,7 @@ public class MembresiaDAOImpl implements MembresiaDAO {
             }
         }
 
+        // 2. Si no existe, crear nuevo registro y retornar su ID generado
         String sqlInsert = "INSERT INTO socio (rut, nombre, apellido, telefono) VALUES (?, ?, ?, ?)";
         try (PreparedStatement ps = conn.prepareStatement(sqlInsert, Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, s.getRut());
