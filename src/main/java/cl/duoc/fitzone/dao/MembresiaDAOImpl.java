@@ -14,7 +14,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 
-public abstract class MembresiaDAOImpl implements MembresiaDAO {
+public class MembresiaDAOImpl implements MembresiaDAO {
 
     @Override
     public ArrayList<Membresia> listarTodas() throws PersistenciaException {

@@ -49,12 +49,7 @@ public class MainController {
     @FXML private TableColumn<Membresia, String> colEstado;
     @FXML private TableColumn<Membresia, String> colTotal;
 
-    private final MembresiaDAO membresiaDAO = new MembresiaDAOImpl() {
-        @Override
-        public void registrarMembresia(Membresia membresia) {
-
-        }
-    };
+    private final MembresiaDAO membresiaDAO = new MembresiaDAOImpl();
     private final ObservableList<Membresia> listaTabla = FXCollections.observableArrayList();
     private ArrayList<Membresia> listaCompleta = new ArrayList<>();
 

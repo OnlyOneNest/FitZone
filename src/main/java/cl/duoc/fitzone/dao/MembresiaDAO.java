@@ -10,6 +10,4 @@ public interface MembresiaDAO {
     void actualizar(Membresia membresia) throws PersistenciaException;
     void eliminar(int idMembresia) throws PersistenciaException;
     boolean existeCodigo(String codigo) throws PersistenciaException;
-
-    void registrarMembresia(Membresia membresia);
 }
